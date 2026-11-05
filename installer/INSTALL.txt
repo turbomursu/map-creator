@@ -1,4 +1,4 @@
-FIELDWORK 0.1.5 - WINDOWS X64 ONLINE INSTALLER
+FIELDWORK 0.2.0 - WINDOWS X64 ONLINE INSTALLER
 
 REQUIREMENTS
 Windows x64, Windows PowerShell 5.1 or newer, and internet access during setup.
@@ -17,7 +17,8 @@ INSTALL
    for defaults: %LOCALAPPDATA%\Fieldwork and %LOCALAPPDATA%\MapCreator.
    Setup verifies the packaged application files, downloads pinned native dependencies, installs Python
    dependencies, and creates a Start menu shortcut. Internet access is required
-   to GitHub, conda.anaconda.org and PyPI. The prebuilt web UI is included.
+   to GitHub, conda.anaconda.org, download.osmand.net and PyPI.
+   The prebuilt web UI is included. Osmium and Planetiler are no longer installed.
 5. Launch Fieldwork from the Start menu. It opens http://127.0.0.1:8765.
    Keep its server terminal open. Close that terminal when finished.
 
@@ -65,27 +66,37 @@ preservation and can delete entire application subfolders. Installing this new
 package does not retroactively change the old copy's uninstall behavior.
 
 LOCAL MAP WORKFLOW (NO EXTERNAL DATA LOADING)
-After runtime setup, choose your local .osm.pbf files in the application.
-The map uses a bundled overview; there are no external tiles, fonts, catalog,
-extract or auxiliary dataset requests. Select the files' declared extent or draw
-or import a smaller region, review local resources, then generate.
-PBFs must be non-history snapshots with declared bounds and complete features.
-Bounds alone do not prove completeness. Multiple files must have matching
-replication timestamps; missing or conflicting snapshots fail explicitly.
-One immutable processing copy is cached per unchanged input, then reused across
-jobs after checksum verification. Original files are never modified. The initial
-copy protects running jobs from source changes; a single input is not merged.
-Old queued provider jobs must be reviewed again using local files.
-Map-data loading is offline, but INSTALLATION still downloads runtime dependencies
-from GitHub, conda-forge and PyPI. This ZIP is not an offline runtime installer.
+Open a local Shortbread 1.0 vector MBTiles base. .mbt is accepted only when it is
+valid SQLite MBTiles, not an arbitrary renamed file. Metadata, schema version,
+bounds, zooms and tile samples are checked. The base map displays immediately.
+Add local OsmAnd OBF v2 map-index overlays if wanted, draw/import a region, choose
+tile zooms and an independent OBF detail zoom, review, then build the workspace.
+Preview the actual copied tiles and decoded/clipped OBF geometry; toggle overlays
+and inspect attributes. Save the ZIP (MBTiles, overlay GeoJSON, selection and
+provenance), or save the MBTiles/GeoJSON individually.
+Base exports copy WHOLE intersecting tiles, including content outside the region
+or across holes. This is not exact feature clipping of base tiles. OBF geometry is
+clipped to the polygon. Original input archives are read-only and never modified.
+Close other writers: active SQLite WAL/journal files and changed inputs fail.
+Local Windows system fonts render labels; no external glyph/sprite/tile service.
+Setup downloads pinned Python/Java and dated official OsmAnd Java reader tools.
+Map-data loading is offline, but this ZIP is NOT an offline runtime installer.
 
 KNOWN VALIDATION LIMITS
-Terrain means OSM natural features/land use, not elevation. PMTiles and MBTiles
-are supported. Only local OSM content is generated: no ocean polygons, external
-lake centerlines or Natural Earth basemap data. Inland water remains, but ocean
-fills, low-zoom generalized detail and some lake labels may be missing. Warnings
-and export manifests record these limits. The bundled Natural Earth overview is
-for selecting regions, not included in exported tiles.
+OBF support covers MAP-INDEX points, lines, encoded areas and retained tags/names.
+Separate POI, routing, address, transport, elevation/contour and rendering indexes
+are NOT displayed/exported. Routing-only or POI-only OBFs are rejected. OBF zoom
+levels are generalized data, not original OSM. Closed ways without an encoded
+area flag stay lines. Invalid quantized geometry is made valid; original decoded
+coordinates and repair reasons remain in feature properties and repairs are
+counted in provenance. Unrepairable objects fail explicitly.
+Overlay limits: 250000 objects, 100 MiB GeoJSON, 1 GiB Java heap, five-minute
+decode budget per file. Select smaller regions when limits are reached.
+Only Shortbread schema 1.0 is supported; one base per workspace. Base archive
+bounds cannot wrap across the antimeridian. No OBF writing, PMTiles generation,
+raw OSM generation or elevation processing. Existing completed legacy exports
+remain downloadable; old queued generation jobs fail with migration guidance.
+No new detail is created beyond the source tiles/OBF level.
 A representative large-country RAM/disk/performance benchmark is still
 outstanding. Local/native fixture tests are not production certification.
 See README.md and THIRD_PARTY_NOTICES.md for architecture and attribution.

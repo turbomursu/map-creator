@@ -71,7 +71,7 @@ try {
         $shortcut.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         $shortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDirectory 'scripts\start.ps1') + '"'
         $shortcut.WorkingDirectory = $InstallDirectory
-        $shortcut.Description = 'Fieldwork - local OSM vector tile workshop'
+        $shortcut.Description = 'Fieldwork - local Shortbread and OBF workspace'
         $shortcut.Save()
     }
     Write-Output "Installed Fieldwork in $InstallDirectory"

@@ -81,6 +81,7 @@ footer { color: #a0a999; font-size: 9px; padding: 20px 30px; }
 .map-caption span { display: block; font-size: 8px; font-weight: 600; letter-spacing: 1.7px; color: #6b8a78; margin-bottom: 7px; }
 .map-caption strong { font: 22px Georgia, serif; }
 .map-caption small { display: block; font-size: 9px; color: #8e9d8e; margin-top: 8px; }
+.map-caption .overlay-toggle { pointer-events: auto; display: flex; gap: 7px; align-items: center; margin-top: 10px; font-size: 11px; }
 .map-tip { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); background: #163d30dc; color: #f5f4e3; font-size: 11px; padding: 13px 22px; border-radius: 30px; white-space: nowrap; pointer-events: none; }
 .job-panel { position: absolute; bottom: 48px; left: 28px; right: 60px; max-width: 700px; background: #fafbf4f5; border: 1px solid #c8d6c6; border-radius: 7px; padding: 20px; box-shadow: 0 8px 40px #193c2520; }
 .job-heading { display: flex; align-items: center; justify-content: space-between; }

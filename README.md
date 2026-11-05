@@ -1,124 +1,88 @@
 # Fieldwork
 
-A native Windows, locally hosted OpenStreetMap vector-tile workshop. Select a region, review the required inputs and resources, run a durable background job, preview its actual archive, and export PMTiles or MBTiles.
+A native Windows, locally hosted workspace for **local Shortbread 1.0 vector MBTiles** and **OsmAnd OBF map-index features**. Open an existing map, select a region, preview additional decoded features, and export a region package. No Docker, WSL, cloud map services, external map-data downloads, glyph services or raw OSM generation are required.
 
-**Terrain means OSM natural features and land use, not elevation.** No DEM, hillshade, contour, or 3D terrain generation is included.
+## Install and run
 
-## Run on Windows
+Extract the Fieldwork 0.2.0 Windows ZIP and run `Install.cmd`. Setup prompts for separate application and map-data directories. Defaults are `%LOCALAPPDATA%\Fieldwork` and `%LOCALAPPDATA%\MapCreator`; explicit `-InstallDirectory`, `-DataDirectory`, `-NonInteractive` and `-NoShortcuts` parameters are supported. Application paths must be ASCII; data directories and source filenames can be Unicode. Launch from the Start menu and keep the server terminal open.
 
-For an end-user online installer ZIP, run `.\scripts\build-installer.ps1` from a
-development checkout with Node.js/npm. The ZIP in `release\` includes the prebuilt
-UI, application, integrity manifest, `Install.cmd`, and `INSTALL.txt`. Extract it
-and run `Install.cmd` for a per-user installation and Start menu shortcut.
-Setup prompts for application and map-data directories; Enter accepts the defaults.
-`-InstallDirectory`, `-DataDirectory`, and `-NonInteractive` support unattended setup.
-The saved data-directory setting applies to normal launches; `MAP_CREATOR_DATA`
-can override it. Paths must be separate local directories, not nested or junctions.
-Uninstall removes only unchanged recorded files, preserving modified/user-added
-files inside application subdirectories as well as map data.
-Internet is required for pinned runtime downloads; end users do not need Node.js,
-Python or Java preinstalled. This is an unsigned script installer, not an offline
-bundle or signed MSI. The included instructions cover custom paths, uninstall,
-preserved map data, and the production-validation limitations below.
+**Setup still needs internet.** The ZIP includes the prebuilt UI and source, not a fully offline runtime. Setup downloads pinned Python/OpenJDK and dated official OsmAnd Java tools, then installs Python dependencies. It no longer downloads Osmium or Planetiler. It never downloads map datasets. Existing runtimes may retain old components until their old installation is uninstalled.
 
-For setup from a **source checkout** (not the installer ZIP), requires 64-bit Windows, PowerShell, Node.js 22 or newer with npm, an internet connection for setup/source downloads, and substantial free SSD space for large inputs. No Docker, WSL, global Python, global Java, or compiler is required.
-
-From the repository root:
+For development, with 64-bit Windows, PowerShell and Node.js 22+/npm:
 
 ```powershell
 .\scripts\bootstrap.ps1
 .\scripts\start.ps1
 ```
 
-The bootstrap installs checksummed Micromamba, a locked conda-forge Python/Java/Osmium environment, the checksummed Planetiler 0.10.2 JAR, and application dependencies under `.tools` and `web\node_modules`. It builds the UI. Native tools are not committed or redistributed in this repository. The native package lock is `tools\win-64.lock`; `tools\environment.yml` describes the original solve.
+The app listens only at `http://127.0.0.1:8765`. `MAP_CREATOR_DATA` overrides the installation's saved directory; `scripts\start.ps1 -Port 8766 -NoBrowser` selects another port. One worker owns a data directory. Closing the app interrupts work explicitly; completed exports and history persist.
 
-The launcher serves the application at `http://127.0.0.1:8765`. Keep its terminal open while jobs run; closing a browser tab does not stop jobs, but closing the application does. On restart, interrupted jobs are marked explicitly and can be reviewed and retried. Only one app instance may own a data directory.
+Uninstall uses file/hash ownership and preserves map data, modified files and user-added files. Do not remove your old installation until data is backed up. See `installer\INSTALL.txt` for upgrade/uninstall details.
 
-Optional:
+## Local workflow
 
-```powershell
-$env:MAP_CREATOR_DATA = 'D:\MapCreatorData'
-.\scripts\start.ps1 -Port 8766 -NoBrowser
-```
+1. **Open Shortbread MBTiles.** `.mbtiles` and `.mbt` are accepted only when they are real SQLite vector MBTiles. The archive must identify Shortbread by name and declare schema version `1.0`, supported vector layers, geographic bounds and zooms 0–14. Metadata and actual tile samples are checked; renaming an arbitrary database is not format conversion. One base archive is used per workspace.
+2. The real local tiles appear immediately with the bundled Shortbread inspection style. Labels are rasterized from local system fonts (Segoe UI on Windows); no font/sprite/tile URLs leave the local app. Available glyphs depend on installed Windows fonts.
+3. Optionally **add local `.obf` files**. Import checks OBF version and map-index bounds. Select overlays and a detail zoom independently of the MBTiles export zooms. Detail zoom 15 normally selects detailed OsmAnd map objects; the chosen file must contain an applicable map level.
+4. Draw a rectangle/polygon, edit a drawn polygon, or import GeoJSON Polygon/MultiPolygon, including holes. The base's declared extent is the initial region. Review the coverage, disk estimate and limitations. The estimate uses stored tiles inside the region's bounding box at selected zooms, not the size of the original archive; holes and sparse multipolygons can make it conservative.
+5. **Build region workspace.** A durable worker copies the intersecting base tiles and decodes/clips OBF geometry. Progress and errors are recorded; cancellation terminates only owned processes. Preview the actual exported base tiles with magenta OBF features, inspect clicked attributes, and toggle the overlay.
+6. Export a ZIP containing `map.mbtiles`, `overlay.geojson`, `selection.geojson` and `manifest.json`. MBTiles, overlay GeoJSON and provenance can also be saved individually. An empty overlay FeatureCollection is intentional only when no OBF source was selected; a selected OBF with no intersecting supported features fails explicitly.
 
-Data defaults to `%LOCALAPPDATA%\MapCreator`: SQLite job history, bounded logs, immutable local processing copies, scratch files, and completed archives. The application never processes a whole country inside browser memory.
+## What export means
 
-## Workflow
+**Base map: tile-level extraction, not exact feature clipping.** Original MVT bytes, layers, attributes and compression are preserved. Every stored tile intersecting the selection is copied; that tile can contain features outside the polygon or inside its holes. No detail can be created beyond the source archive. Output bounds describe the copied tiles, while the exact selection is retained separately. Declared archive bounds do not prove all tiles are present. Antimeridian-spanning base archives are currently rejected rather than misinterpreted.
 
-1. Choose local `.osm.pbf` files. Their declared coverage becomes the initial selection when no region is drawn. Draw rectangles/polygons across borders or import GeoJSON Polygon/MultiPolygon, including holes, to select a smaller region. Use Edit to adjust drawn coordinates.
-2. Select natural features or standard-map layers, zooms 0-14, a JVM memory budget, and PMTiles (default) or MBTiles. Only implemented OpenMapTiles layers are offered.
-3. Review the local inputs, zero download bytes, approximate scratch-space requirements, memory warnings, and coverage before generating. No provider catalog, extract or auxiliary dataset is requested.
-4. Follow durable job stages and logs. Cancel an active/queued job, review stopped jobs before retrying, or explicitly delete scratch/cache files when no job needs them.
-5. Preview the actual completed archive, toggle layers, and click features to inspect attributes. Export the archive, provenance manifest, and inspection style. The saved style references this local job's tile endpoint; adjust its source URL when moving the archive to another server. PMTiles is a range-readable single file; MBTiles is SQLite with MVT tile data.
+**OBF overlay: decoded map-index geometry clipped to the selected polygon.** The official OsmAnd Java reader decodes points, lines, explicitly encoded areas/holes, type/additional-type dictionaries and names. IDs are retained as strings with source/index provenance, not claimed to reconstruct original OSM IDs. Geometry is already generalized for the selected OBF detail level. Closed ways without an encoded area flag remain lines; Fieldwork does not infer polygon semantics from a building tag.
 
-The offline overview is bundled public-domain Natural Earth land geometry. The completed preview uses only the generated archive: no external basemap, glyph, sprite, or tile service is used. Place/mountain/name layers are rendered as inspectable points/lines rather than relying on remotely hosted label fonts. The preview is a minimal local inspection style, not an OpenMapTiles reference cartographic style.
+Quantization can produce invalid/degenerate geometry in real OBF files. GEOS `make_valid` repairs it before intersection. Repaired features retain `_obf_original_geometry` and `_obf_geometry_repaired` properties; logs and the manifest report repairs. Unrepairable geometry fails the job, not silently disappears. Identical duplicate objects are deduplicated, but separate fragments sharing an OBF ID are retained.
 
-Local PBF inputs can be chosen using the native file picker without uploading large files through a browser. They must declare geographic bounds (as Geofabrik extracts do); lightweight header validation happens during import, while full sorting/version/reference checks run in the background worker. Their coordinate bounds do **not** prove geographic completeness; users must verify their own local inputs. The worker makes one immutable processing copy per unchanged local input and reuses it across regions/jobs after checksum verification. It does not duplicate each file per job or make a merged copy for a single input. A safe initial copy remains necessary: hard links or direct reads could change beneath a running job. Multi-input merges require matching OSM replication timestamps and reject unknown or conflicting snapshots.
+Convenient flattened tag/name properties are accompanied by `_obf_dictionary`, retaining every decoded type, additional type and name entry even when dictionary entries share a tag.
 
-## Processing and correctness
+**Not supported:** separate OBF POI, routing, address, transport, elevation/contour and rendering-rule indexes; routing-only/POI-only OBFs; arbitrary MBTiles schemas; raster archives; OBF writing; OBF-to-original-OSM reconstruction; PMTiles generation; raw `.osm.pbf` generation. A feature found only in an unsupported OBF index will not appear. These limits appear in review and exported provenance. OBF map objects can include POI-like points, but this is not support for the separate POI index.
 
-React/MapLibre/TerraDraw -> same-origin FastAPI API -> SQLite queue -> separate singleton Python worker -> native Osmium validation/merge -> Planetiler OpenMapTiles profile -> validated MVT PMTiles/MBTiles -> atomic publication -> actual-archive preview.
+The overlay is limited to 250,000 decoded map objects / 100 MiB GeoJSON, 1 GiB Java heap and a five-minute per-source decode budget. Header inspection has a one-minute budget. Choose a smaller region when a limit is reached. Representative country-scale performance/memory calibration remains outstanding.
 
-- Local selection, preflight, generation, preview and export need no external network. Provider UI/download jobs are disabled; previously queued provider jobs require a new local review. Existing completed archives remain exportable.
-- Input bounds must cover the AOI but cannot prove completeness. Changed local files fail explicitly. Cache copies and output provenance retain SHA-256 checksums.
-- Native subprocesses use argument arrays and owned Windows Job Objects. Cancellation and app shutdown kill only owned native descendants. SQLite persists stages and bounded logs.
-- Do not preclip PBFs using only node positions: that can lose crossing ways or enclosing polygons without interior vertices. The engine reads complete covering inputs and extracts the selected geometry after assembly.
-- The Java profile clips before rendering (preventing unsafe tile memoization across AOI boundaries) and after layer processing. Boundary tolerance is the MVT coordinate quantization, approximately one grid unit per tile, not a feature-level bounding-box approximation.
-- Antimeridian AOIs normalize into small separate polygons; unsupported Mercator latitudes, self-intersections, malformed rings, coverage gaps, invalid zoom ranges, and unsupported layers fail explicitly.
-- Output is published only after archive structure, metadata, attribution, checksums, and sample MVT decoding pass. An empty map is a failed job with an explanation, not a fake successful export.
-- PMTiles is served with HTTP Range requests; MBTiles preview translates XYZ requests to TMS rows and preserves compression.
+## Architecture and input safety
 
-## Current validation boundary and blockers
+React/MapLibre/TerraDraw -> same-origin FastAPI -> read-only SQLite local tile serving -> SQLite job queue -> separate Python worker -> transactional tile extraction + separate Java OBF reader -> clipped GeoJSON/MBTiles/ZIP -> atomic ready-state publication.
 
-Native Windows fixture generation, exact clipping including holes, cross-border merge deduplication, both archive formats, pipeline publication, Unicode local filenames/data directories, cancellation, API guards, byte ranges, TMS conversion, UI import, and actual-archive preview/export have automated checks.
+Original files are never written. SQLite is opened read-only in a transaction; active WAL/journal files are rejected. Source size/mtime is checked around processing and SHA-256 recorded in provenance. OBF reads are also checked for source changes. Keep source files closed in other editors while processing. Inputs are not copied wholesale or merged; only selected tiles and decoded region objects are written. No hard links, source mutation or pretend format registration is used.
 
-**A representative large-country resource benchmark is not yet complete.** The current disk estimate reserves input/cache/merge/output overhead; the memory estimate starts from Planetiler's upstream approximately 0.5x PBF-size heuristic. These are conservative starting estimates, not measured guarantees that a country will fit a particular computer. Maximum zoom is limited to 14 until budgets are calibrated.
+The GPL-3.0-or-later adapter `tiles\ObfReader.java` is a separate CLI using the dated official `OsmAndMapCreator-2025-06-01` Java distribution (SHA-256 in `scripts\bootstrap.ps1`). It does not launch OsmAnd UI, native rendering or Docker. Its license is included in `tools\licenses\ObfReader-GPL-3.0.txt`; upstream software/data notices and source links are in `THIRD_PARTY_NOTICES.md`. The online installer downloads the upstream runtime rather than bundling it.
 
-As of 0.1.5, map processing uses only local OSM inputs: no ocean polygons, external
-lake centerlines or Natural Earth basemap dataset. OSM-derived layers remain
-selectable, but low-zoom generalized detail, ocean/coastline fills and some lake
-labels may be missing. Preflight and manifests report this limitation rather than
-faking absent content. The small public-domain Natural Earth overview is already
-bundled with the application and is not included in exported tiles.
+Previous raw-OSM jobs are not regenerated. Their completed PMTiles/MBTiles remain downloadable from legacy history; old queued jobs fail with a migration explanation. Existing map data is not deleted. Historical generation modules and their regression fixtures remain in source for compatibility/reference but are not the 0.2 runtime workflow.
 
-Runtime installation/bootstrap still downloads pinned Python, Java, Osmium and
-application dependencies. This is offline **map-data processing after setup**,
-not an offline installer. Backend tests block external sockets/HTTP while importing
-real native fixtures, preflighting, generating both formats and exporting. Native
-Java runs use an unreachable HTTP/HTTPS proxy in this test. Browser tests reject
-external requests throughout selection, real generation, preview and export.
+## Validation and fixture provenance
 
-PMTiles/MBTiles export does not include a standalone rendering application. For redistribution, preserve attribution and consult `THIRD_PARTY_NOTICES.md`.
+Real native Windows validation uses Geofabrik's Monaco Shortbread 1.0 MBTiles, OsmAnd's Monaco OBF, and OsmAnd-resources' small `city01.obf`. External Python sockets/HTTP are blocked during backend import-through-export tests; the Java adapter forces HTTP(S) to an unreachable loopback proxy. Browser tests reject all external requests and require **actual rendered base and overlay features**, not just successful HTTP responses.
 
-## Development and validation
+Fetch the explicit development fixtures (not application map-data loading), then test:
 
 ```powershell
-.\scripts\test-native.ps1
+.\scripts\fetch-archive-fixtures.ps1
 .\.tools\runtime\python.exe -m pytest -q
 .\.tools\runtime\python.exe -m ruff check backend
 npm --prefix web test
 npm --prefix web run build
+.\scripts\build-installer.ps1
 ```
 
-Native fixture generation is required before native tests; otherwise those tests are explicitly skipped. Fixtures use synthetic OSM data, not a substituted production download.
+Native legacy tests additionally require the old developer runtime and `scripts\test-native.ps1`; otherwise they are explicitly skipped. Legacy generation needs at least 2 GiB available RAM for its minimum JVM budget and reserve. New archive tests require the explicit real fixtures and native OBF tools.
 
-Browser tests run against a separately started test instance:
+Browser verification uses a dedicated data directory:
 
 ```powershell
-$env:MAP_CREATOR_DATA = "$PWD\.tools\browser-data"
-.\scripts\seed-preview.ps1
+$env:MAP_CREATOR_DATA = "$PWD\.tools\archive-browser"
+.\scripts\seed-archives.ps1
 .\scripts\start.ps1 -NoBrowser
 ```
 
-In another PowerShell terminal:
+In another terminal:
 
 ```powershell
 $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.tools\playwright"
 Set-Location web
-npm exec -- playwright install chromium --only-shell
 npm exec -- playwright test --reporter=line
 ```
 
-The UI-error test mocks a failed preflight response. The full browser workflow replaces only the OS file-picker boundary with a registered real fixture; resource review, native worker generation, preview and export are real. Backend tests also exercise the native import-header path and pipeline for both formats.
-
-Use the production build for full-stack development; the Vite server proxies `/api` to the local API, but the Python server must also be running. Never expose the API to a LAN/public interface. Its token/Origin/Host guards are designed for a local single-user workflow, not hosted authentication.
+The browser test replaces only the OS picker boundary with registered real archives; import decoding is independently exercised through the real backend picker/header path. Tests and installer checks are not a certification of all OBF variants or country-sized datasets. Never expose the local API to a LAN/public interface.

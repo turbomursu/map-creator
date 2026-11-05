@@ -4,7 +4,7 @@ import sys
 import time
 from pathlib import Path
 
-from app.pipeline import Pipeline
+from app.archives import ArchivePipeline
 from app.store import Store
 
 
@@ -23,11 +23,17 @@ def main(root: Path, tools: Path):
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         store = Store(root)
         store.recover()
-        pipeline = Pipeline(store, tools)
+        archives = ArchivePipeline(store, tools)
         while True:
             job = store.claim()
             if job:
-                pipeline.execute(job)
+                if job["spec"].get("workflow") == "archive":
+                    archives.execute(job)
+                else:
+                    store.update(job["id"], "failed",
+                                 "Raw OSM generation was retired in Fieldwork 0.2. "
+                                 "Create a local Shortbread/OBF workspace instead. "
+                                 "Existing completed archives remain exportable.")
             else:
                 time.sleep(0.5)
 

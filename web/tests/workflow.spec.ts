@@ -1,95 +1,63 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 
-const externalRequests = new WeakMap<Page, string[]>();
-test.beforeEach(async ({ page }) => {
+test("real Shortbread base and OBF features display and export offline", async ({ page }) => {
+  test.setTimeout(120_000);
   const external: string[] = [];
-  externalRequests.set(page, external);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
-    if (url.protocol === "http:" && url.hostname === "127.0.0.1") return route.continue();
-    if (["http:", "https:"].includes(url.protocol)) {
+    if (["http:", "https:"].includes(url.protocol) && url.hostname !== "127.0.0.1") {
       external.push(url.href);
       return route.abort("blockedbyclient");
     }
     return route.continue();
   });
-});
-test.afterEach(async ({ page }) => expect(externalRequests.get(page)).toEqual([]));
-
-test("offline local input review, real generation, preview and export", async ({ page }) => {
-  test.setTimeout(60_000);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Choose local .osm.pbf files", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Browse provider extracts" })).toHaveCount(0);
-  // Only the OS picker boundary is replaced; the server has registered this real fixture.
-  await page.route("**/api/import", route => route.fulfill({ json: [{
-    id: "local-browser-fixture", name: "input.osm.pbf",
-    coverage: { type: "Polygon", coordinates: [[[-.02,0],[.12,0],[.12,.1],[-.02,.1],[-.02,0]]] },
-  }] }));
-  await page.getByRole("button", { name: "Choose local .osm.pbf files", exact: true }).click();
-  await expect(page.getByText("Region selected · ready to review")).toBeVisible();
-  await page.getByRole("button", { name: "Clear region", exact: true }).click();
-  await page.locator('input[type="file"]').setInputFiles("../tests/fixtures/region.geojson");
-  await page.getByLabel("Map name").fill("Offline generated map");
-  await page.getByLabel("Min zoom").fill("12");
-  await page.getByLabel("JVM RAM").fill("1");
-  await page.getByRole("button", { name: "Review sources & resources" }).click();
-  await expect(page.getByText("Local files only · no external dataset downloads.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Local OSM only:", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Generate from local files", exact: true }).click();
-  await expect(page.locator(".job-panel .state")).toHaveText("ready", { timeout: 45_000 });
-  await page.getByRole("button", { name: "Preview map", exact: true }).click();
-  await expect(page.getByText("Archive tiles loaded", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /A closer look/ })).toBeVisible();
+  const library = await page.request.get("/api/library");
+  const sources = await library.json();
+  const base = sources.find((source: { kind: string }) => source.kind === "base");
+  const obf = sources.find((source: { kind: string }) => source.kind === "obf");
+  expect(base.schema).toBe("Shortbread 1.0");
+  expect(obf.version).toBe(2);
+  // The native picker alone is replaced. Both records refer to actual registered format fixtures.
+  await page.route("**/api/library/import/base", route => route.fulfill({ json: [base] }));
+  await page.route("**/api/library/import/obf", route => route.fulfill({ json: [obf] }));
+  await page.getByRole("button", { name: "Open Shortbread MBTiles", exact: true }).click();
+  await expect(page.getByText("Local archive tiles loaded", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Add local OBF", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "region.geojson", mimeType: "application/geo+json",
+    buffer: Buffer.from(JSON.stringify({ type: "Polygon", coordinates: [[
+      [7.419, 43.732], [7.425, 43.732], [7.425, 43.737], [7.419, 43.737], [7.419, 43.732],
+    ]] })),
+  });
+  await page.getByLabel("Map name").fill("Shortbread and OBF workspace");
+  await page.getByLabel("Min zoom", { exact: true }).fill("13");
+  await page.getByRole("button", { name: "Review region export", exact: true }).click();
+  await expect(page.getByText("LOCAL EXPORT REVIEW", { exact: true })).toBeVisible();
+  await expect(page.getByText("Base exports copy whole intersecting tiles", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Build region workspace", exact: true }).click();
+  await expect(page.locator(".job-panel .state")).toHaveText("ready", { timeout: 90_000 });
+  await page.getByRole("button", { name: "Preview workspace", exact: true }).click();
+  await expect(page.getByText(/Local archive tiles loaded.*OBF features/)).toBeVisible();
+  await expect(page.getByTestId("visible-base")).toHaveText(/^[1-9]\d* base features visible/);
+  await expect(page.getByTestId("visible-obf")).toHaveText(/^[1-9]\d* OBF features visible/);
+  await expect(page.getByRole("checkbox", { name: "Show OBF overlay" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Show OBF overlay" }).uncheck();
+  await expect(page.getByTestId("visible-obf")).toHaveText(/^0 OBF features visible/);
+  await page.getByRole("checkbox", { name: "Show OBF overlay" }).check();
+  await expect(page.getByTestId("visible-obf")).toHaveText(/^[1-9]\d* OBF features visible/);
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Export PMTILES", exact: true }).click();
-  expect((await download).suggestedFilename()).toBe("map.pmtiles");
+  await page.getByRole("link", { name: "Export ZIP", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("map.zip");
+  const geojson = page.waitForEvent("download");
+  await page.getByRole("link", { name: "OBF GeoJSON", exact: true }).click();
+  expect((await geojson).suggestedFilename()).toBe("overlay.geojson");
   await expect(page.getByRole("alert")).toHaveCount(0);
-});
-
-test("local workspace, region import, validation errors and real archive preview", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: /A little world/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Rectangle", exact: true })).toBeEnabled();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.route("**/api/import", route => route.fulfill({ json: [{
-    id: "local-ui", name: "fixture.osm.pbf",
-    coverage: { type: "Polygon", coordinates: [[[0,0],[1,0],[1,1],[0,1],[0,0]]] },
-  }] }));
-  await page.getByRole("button", { name: "Choose local .osm.pbf files", exact: true }).click();
-  await page.locator('input[type="file"]').setInputFiles("../tests/fixtures/region.geojson");
-  await expect(page.getByText("Region selected · ready to review")).toBeVisible();
-  await page.getByLabel("Map name").fill("Border & forest study");
-  await page.getByRole("button", { name: "MBTILES", exact: false }).first().click();
-  await page.route("**/api/preflight", route => route.fulfill({ status: 422,
-    json: { detail: "Local inputs do not cover the selection." } }));
-  await page.getByRole("button", { name: "Review sources & resources" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Generate from local files" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await page.screenshot({ path: "../.tools/workspace.png", fullPage: true });
   expect(errors).toEqual([]);
-});
-
-for (const format of ["pmtiles", "mbtiles"]) test(`native ${format} renders, inspects and exports`, async ({ page }) => {
-  await page.goto("/");
-  const fixture = page.getByRole("button", { name: new RegExp(`Native fixture ${format}`) }).first();
-  await expect(fixture).toBeVisible();
-  await fixture.click();
-  await page.getByRole("button", { name: "Preview map" }).click();
-  await expect(page.getByText("ARTIFACT PREVIEW", { exact: true })).toBeVisible();
-  await expect(page.getByText("Archive tiles loaded", { exact: true })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.locator("canvas").click({ position: { x: 250, y: 300 } });
-  await expect(page.locator(".inspect")).toContainText("class");
-  await page.getByRole("checkbox", { name: "landcover", exact: true }).uncheck();
-  await page.getByRole("checkbox", { name: "landcover", exact: true }).check();
-  const styleDownload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Save style", exact: true }).click();
-  expect((await styleDownload).suggestedFilename()).toBe("map.style.json");
-  const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: `Export ${format.toUpperCase()}` }).click();
-  expect((await download).suggestedFilename()).toBe(`map.${format}`);
-  await page.screenshot({ path: `../.tools/${format}-preview.png`, fullPage: true });
+  expect(external).toEqual([]);
+  await page.locator(".sidebar").evaluate(element => { element.scrollTop = 0; });
+  await page.screenshot({ path: "../.tools/shortbread-obf-workspace.png", fullPage: true });
 });

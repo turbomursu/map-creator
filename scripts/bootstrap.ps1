@@ -15,20 +15,20 @@ $env:MAMBA_ROOT_PREFIX = Join-Path $tools 'mamba'
 $operation = if (Test-Path (Join-Path $tools 'runtime\conda-meta')) { 'install' } else { 'create' }
 & $mamba $operation --yes --prefix (Join-Path $tools 'runtime') --file (Join-Path $root 'tools\win-64.lock')
 if ($LASTEXITCODE -ne 0) { throw 'Native dependency installation failed' }
-$jar = Join-Path $tools 'planetiler.jar'
-if (-not (Test-Path $jar)) {
-    $base = 'https://github.com/onthegomap/planetiler/releases/download/v0.10.2'
-    Invoke-WebRequest "$base/planetiler.jar" -UseBasicParsing -TimeoutSec 120 -OutFile "$jar.part"
-    if ((Get-FileHash "$jar.part" -Algorithm SHA256).Hash -ne 'F310BD0413E2E4512B27F4046D418664E8E1D3BF31603C2A70E23DE06C167E4D') {
-        throw 'Planetiler checksum mismatch'
+$osmand = Join-Path $tools 'osmand'
+$source = Join-Path $tools 'OsmAndMapCreator-2025-06-01.zip'
+if (-not (Test-Path $source)) {
+    Invoke-WebRequest 'https://download.osmand.net/latest-night-build/test/OsmAndMapCreator-2025-06-01.zip' -UseBasicParsing -TimeoutSec 600 -OutFile "$source.part"
+    if ((Get-FileHash "$source.part" -Algorithm SHA256).Hash -ne '88ABB8BFDE35B9B884D35F8B462EAB52A1DF36C9C84938E216A13C049034F800') {
+        throw 'OsmAnd tools checksum mismatch'
     }
-    Move-Item "$jar.part" $jar
+    Move-Item "$source.part" $source
 }
-if ((Get-FileHash $jar -Algorithm SHA256).Hash -ne 'F310BD0413E2E4512B27F4046D418664E8E1D3BF31603C2A70E23DE06C167E4D') {
-    throw 'Existing Planetiler JAR checksum mismatch. Remove it and run bootstrap again.'
+if ((Get-FileHash $source -Algorithm SHA256).Hash -ne '88ABB8BFDE35B9B884D35F8B462EAB52A1DF36C9C84938E216A13C049034F800') {
+    throw 'Existing OsmAnd tools ZIP checksum mismatch. Remove it and run bootstrap again.'
 }
-& $mamba run --prefix (Join-Path $tools 'runtime') osmium --version
-if ($LASTEXITCODE -ne 0) { throw 'Native Osmium startup failed' }
+New-Item -ItemType Directory -Force $osmand | Out-Null
+Expand-Archive -LiteralPath $source -DestinationPath $osmand -Force
 & $mamba run --prefix (Join-Path $tools 'runtime') java -version
 if ($LASTEXITCODE -ne 0) { throw 'Native Java startup failed' }
 $package = if ($RuntimeOnly) { $root } else { "$root[test]" }
